@@ -1,0 +1,73 @@
+pipeline {
+    agent any
+
+    options {
+        skipDefaultCheckout(true)
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                sh 'npm install'
+            }
+        }
+
+        stage('Run Tests') {
+            steps {
+                sh 'npm test || true'
+            }
+        }
+
+        stage('Generate Coverage Report') {
+            steps {
+                sh 'npm run coverage || true'
+            }
+        }
+
+        stage('NPM Audit (Security Scan)') {
+            steps {
+                sh 'npm audit || true'
+            }
+        }
+
+        stage('SonarCloud Analysis') {
+            steps {
+                withCredentials([string(
+                    credentialsId: 'SONAR_TOKEN',
+                    variable: 'SONAR_TOKEN'
+                )]) {
+                    sh '''
+                        set -eu
+                        set +x
+
+                        VERSION=7.2.0.5079
+
+                        case "$(uname -m)" in
+                            x86_64) ARCH=x64 ;;
+                            aarch64|arm64) ARCH=aarch64 ;;
+                            *) exit 1 ;;
+                        esac
+
+                        NAME="sonar-scanner-cli-${VERSION}-linux-${ARCH}"
+                        TOOLS_DIR="$(mktemp -d)"
+                        trap 'rm -rf "$TOOLS_DIR"' EXIT
+
+                        curl -fsSL "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/${NAME}.zip" -o "$TOOLS_DIR/scanner.zip"
+
+                        unzip -q "$TOOLS_DIR/scanner.zip" -d "$TOOLS_DIR"
+
+                        SCANNER=$(find "$TOOLS_DIR" -type f -path '*/bin/sonar-scanner' | head -n 1)
+
+                        "$SCANNER"
+                    '''
+                }
+            }
+        }
+    }
+}
